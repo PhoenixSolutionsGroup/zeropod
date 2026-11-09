@@ -18,29 +18,30 @@ import (
 )
 
 const (
-	DefaultOptDir                    = "/opt/zeropod"
-	ConfigDir                        = "etc"
-	ConfigFileName                   = "shim.json"
-	NodeLabel                        = "zeropod.ctrox.dev/node"
-	PortsAnnotationKey               = "zeropod.ctrox.dev/ports-map"
-	ContainerNamesAnnotationKey      = "zeropod.ctrox.dev/container-names"
-	ScaleDownDurationAnnotationKey   = "zeropod.ctrox.dev/scaledown-duration"
-	DisableCheckpoiningAnnotationKey = "zeropod.ctrox.dev/disable-checkpointing"
-	DryRunAnnotationKey              = "zeropod.ctrox.dev/dry-run"
-	PreDumpAnnotationKey             = "zeropod.ctrox.dev/pre-dump"
-	MigrateAnnotationKey             = "zeropod.ctrox.dev/migrate"
-	LiveMigrateAnnotationKey         = "zeropod.ctrox.dev/live-migrate"
-	DisableProbeDetectAnnotationKey  = "zeropod.ctrox.dev/disable-probe-detection"
-	ProbeBufferSizeAnnotationKey     = "zeropod.ctrox.dev/probe-buffer-size"
-	ProxyTimeoutAnnotationKey        = "zeropod.ctrox.dev/proxy-timeout"
-	ConnectTimeoutAnnotationKey      = "zeropod.ctrox.dev/connect-timeout"
-	DisableMigrateDataAnnotationKey  = "zeropod.ctrox.dev/disable-migrate-data"
-	WakePeersAnnotationKey           = "zeropod.ctrox.dev/wake-peers"
-	CRIContainerNameAnnotation       = "io.kubernetes.cri.container-name"
-	CRIContainerTypeAnnotation       = "io.kubernetes.cri.container-type"
-	CRIPodNameAnnotation             = "io.kubernetes.cri.sandbox-name"
-	CRIPodNamespaceAnnotation        = "io.kubernetes.cri.sandbox-namespace"
-	CRIPodUIDAnnotation              = "io.kubernetes.cri.sandbox-uid"
+	DefaultOptDir                     = "/opt/zeropod"
+	ConfigDir                         = "etc"
+	ConfigFileName                    = "shim.json"
+	NodeLabel                         = "zeropod.ctrox.dev/node"
+	PortsAnnotationKey                = "zeropod.ctrox.dev/ports-map"
+	ContainerNamesAnnotationKey       = "zeropod.ctrox.dev/container-names"
+	ScaleDownDurationAnnotationKey    = "zeropod.ctrox.dev/scaledown-duration"
+	ScaledownRequiresNoConnectionsKey = "zeropod.ctrox.dev/scaledown-requires-no-connections"
+	DisableCheckpoiningAnnotationKey  = "zeropod.ctrox.dev/disable-checkpointing"
+	DryRunAnnotationKey               = "zeropod.ctrox.dev/dry-run"
+	PreDumpAnnotationKey              = "zeropod.ctrox.dev/pre-dump"
+	MigrateAnnotationKey              = "zeropod.ctrox.dev/migrate"
+	LiveMigrateAnnotationKey          = "zeropod.ctrox.dev/live-migrate"
+	DisableProbeDetectAnnotationKey   = "zeropod.ctrox.dev/disable-probe-detection"
+	ProbeBufferSizeAnnotationKey      = "zeropod.ctrox.dev/probe-buffer-size"
+	ProxyTimeoutAnnotationKey         = "zeropod.ctrox.dev/proxy-timeout"
+	ConnectTimeoutAnnotationKey       = "zeropod.ctrox.dev/connect-timeout"
+	DisableMigrateDataAnnotationKey   = "zeropod.ctrox.dev/disable-migrate-data"
+	WakePeersAnnotationKey            = "zeropod.ctrox.dev/wake-peers"
+	CRIContainerNameAnnotation        = "io.kubernetes.cri.container-name"
+	CRIContainerTypeAnnotation        = "io.kubernetes.cri.container-type"
+	CRIPodNameAnnotation              = "io.kubernetes.cri.sandbox-name"
+	CRIPodNamespaceAnnotation         = "io.kubernetes.cri.sandbox-namespace"
+	CRIPodUIDAnnotation               = "io.kubernetes.cri.sandbox-uid"
 
 	defaultScaleDownDuration = time.Minute
 	defaultProxyTimeout      = time.Second * 5
@@ -64,6 +65,7 @@ var ContainerdAnnotations = []string{
 	PortsAnnotationKey,
 	ContainerNamesAnnotationKey,
 	ScaleDownDurationAnnotationKey,
+	ScaledownRequiresNoConnectionsKey,
 	DisableCheckpoiningAnnotationKey,
 	DryRunAnnotationKey,
 	PreDumpAnnotationKey,
@@ -79,27 +81,28 @@ var ContainerdAnnotations = []string{
 }
 
 type AnnotationConfig struct {
-	ZeropodContainerNames []string
-	Ports                 []uint16
-	ScaleDownDuration     time.Duration
-	DisableCheckpointing  bool
-	DryRun                bool
-	PreDump               bool
-	Migrate               []string
-	LiveMigrate           string
-	ContainerName         string
-	ContainerType         string
-	PodName               string
-	PodNamespace          string
-	PodUID                string
-	ContainerdNamespace   string
-	DisableProbeDetection bool
-	ProbeBufferSize       int
-	ProxyTimeout          time.Duration
-	ConnectTimeout        time.Duration
-	DisableMigrateData    bool
-	WakePeers             []string
-	Spec                  *specs.Spec
+	ZeropodContainerNames          []string
+	Ports                          []uint16
+	ScaleDownDuration              time.Duration
+	ScaledownRequiresNoConnections bool
+	DisableCheckpointing           bool
+	DryRun                         bool
+	PreDump                        bool
+	Migrate                        []string
+	LiveMigrate                    string
+	ContainerName                  string
+	ContainerType                  string
+	PodName                        string
+	PodNamespace                   string
+	PodUID                         string
+	ContainerdNamespace            string
+	DisableProbeDetection          bool
+	ProbeBufferSize                int
+	ProxyTimeout                   time.Duration
+	ConnectTimeout                 time.Duration
+	DisableMigrateData             bool
+	WakePeers                      []string
+	Spec                           *specs.Spec
 }
 
 type Config struct {
@@ -154,6 +157,15 @@ func NewConfig(ctx context.Context, spec *specs.Spec) (*Config, error) {
 	disableCheckpointing := false
 	if disableCheckpointValue != "" {
 		disableCheckpointing, err = strconv.ParseBool(disableCheckpointValue)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	requiresNoConnections := false
+	requiresNoConnectionsValue := spec.Annotations[ScaledownRequiresNoConnectionsKey]
+	if requiresNoConnectionsValue != "" {
+		requiresNoConnections, err = strconv.ParseBool(requiresNoConnectionsValue)
 		if err != nil {
 			return nil, err
 		}
@@ -278,27 +290,28 @@ func NewConfig(ctx context.Context, spec *specs.Spec) (*Config, error) {
 	}
 
 	cfg.AnnotationConfig = AnnotationConfig{
-		Ports:                 containerPorts,
-		ScaleDownDuration:     dur,
-		DisableCheckpointing:  disableCheckpointing,
-		DryRun:                dryRun,
-		PreDump:               preDump,
-		Migrate:               migrate,
-		LiveMigrate:           liveMigrate,
-		ZeropodContainerNames: containerNames,
-		ContainerName:         containerName,
-		ContainerType:         containerType,
-		PodName:               spec.Annotations[CRIPodNameAnnotation],
-		PodNamespace:          spec.Annotations[CRIPodNamespaceAnnotation],
-		PodUID:                spec.Annotations[CRIPodUIDAnnotation],
-		ContainerdNamespace:   ns,
-		DisableProbeDetection: disableProbeDetection,
-		ProbeBufferSize:       probeBufferSize,
-		ProxyTimeout:          proxyTimeout,
-		ConnectTimeout:        connectTimeout,
-		DisableMigrateData:    disableMigrateData,
-		WakePeers:             wakePeers,
-		Spec:                  spec,
+		Ports:                          containerPorts,
+		ScaleDownDuration:              dur,
+		DisableCheckpointing:           disableCheckpointing,
+		ScaledownRequiresNoConnections: requiresNoConnections,
+		DryRun:                         dryRun,
+		PreDump:                        preDump,
+		Migrate:                        migrate,
+		LiveMigrate:                    liveMigrate,
+		ZeropodContainerNames:          containerNames,
+		ContainerName:                  containerName,
+		ContainerType:                  containerType,
+		PodName:                        spec.Annotations[CRIPodNameAnnotation],
+		PodNamespace:                   spec.Annotations[CRIPodNamespaceAnnotation],
+		PodUID:                         spec.Annotations[CRIPodUIDAnnotation],
+		ContainerdNamespace:            ns,
+		DisableProbeDetection:          disableProbeDetection,
+		ProbeBufferSize:                probeBufferSize,
+		ProxyTimeout:                   proxyTimeout,
+		ConnectTimeout:                 connectTimeout,
+		DisableMigrateData:             disableMigrateData,
+		WakePeers:                      wakePeers,
+		Spec:                           spec,
 	}
 	return cfg, nil
 }

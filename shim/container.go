@@ -32,6 +32,8 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
+const connectionCheckInterval = time.Second
+
 type HandleStartedFunc func(*runc.Container, process.Process)
 
 type Container struct {
@@ -40,38 +42,39 @@ type Container struct {
 	// to restore during checkpoint or the other way around.
 	CheckpointRestore *sync.Mutex
 
-	context          context.Context
-	id               string
-	createOpts       *anypb.Any
-	activator        activator.Activator
-	cfg              *v1.Config
-	initialProcess   process.Process
-	process          process.Process
-	cgroup           any
-	logPath          string
-	scaledDown       bool
-	dryRunScaledDown bool
-	dryRunSince      time.Time
-	dryRunPollTimer  *time.Timer
-	skipStart        bool
-	netNS            ns.NetNS
-	scaleDownTimer   *time.Timer
-	initTimer        *time.Timer
-	initBackoff      time.Duration
-	evacDrainStarted atomic.Bool
-	peersWoken       atomic.Bool
-	drainTimer       *time.Timer
-	drainStartTime   time.Time
-	platform         stdio.Platform
-	preRestore       func() HandleStartedFunc
-	postRestore      func(*runc.Container, HandleStartedFunc)
-	events           chan *v1.ContainerStatus
-	checkpointedPIDs map[int]struct{}
-	pidsMu           sync.Mutex
-	evacuation       sync.Once
-	metrics          *v1.ContainerMetrics
-	runcVersion      string
-	lastConfigReload time.Time
+	context            context.Context
+	id                 string
+	createOpts         *anypb.Any
+	activator          activator.Activator
+	cfg                *v1.Config
+	initialProcess     process.Process
+	process            process.Process
+	cgroup             any
+	logPath            string
+	scaledDown         bool
+	dryRunScaledDown   bool
+	dryRunSince        time.Time
+	dryRunPollTimer    *time.Timer
+	skipStart          bool
+	netNS              ns.NetNS
+	scaleDownTimer     *time.Timer
+	initTimer          *time.Timer
+	initBackoff        time.Duration
+	lastConnectionSeen time.Time
+	evacDrainStarted   atomic.Bool
+	peersWoken         atomic.Bool
+	drainTimer         *time.Timer
+	drainStartTime     time.Time
+	platform           stdio.Platform
+	preRestore         func() HandleStartedFunc
+	postRestore        func(*runc.Container, HandleStartedFunc)
+	events             chan *v1.ContainerStatus
+	checkpointedPIDs   map[int]struct{}
+	pidsMu             sync.Mutex
+	evacuation         sync.Once
+	metrics            *v1.ContainerMetrics
+	runcVersion        string
+	lastConfigReload   time.Time
 }
 
 func New(ctx context.Context, cfg *v1.Config, r *taskAPI.CreateTaskRequest, pt stdio.Platform, events chan *v1.ContainerStatus) (*Container, error) {
@@ -214,7 +217,29 @@ func (c *Container) scaleDownCheck() {
 		log.G(c.context).Infof("activator not ready, delaying scale down by %s", c.initBackoff)
 		return
 	}
+
+	if c.cfg.ScaledownRequiresNoConnections {
+		connected, err := c.hasEstablishedConnections()
+		log.G(c.context).WithField("connected", connected).WithField("ports", c.cfg.Ports).WithError(err).Info("checked established connections before scale down")
+		if err != nil {
+			log.G(c.context).Warnf("unable to check for established connections: %s", err)
+		} else if connected {
+			c.lastConnectionSeen = time.Now()
+			interval := connectionCheckInterval
+			if c.cfg.ScaleDownDuration < interval {
+				interval = c.cfg.ScaleDownDuration
+			}
+			log.G(c.context).Debugf("established connections present, delaying scale down by %s", interval)
+			c.scaleDownTimer.Reset(interval)
+			return
+		}
+	}
+
 	last, err := c.lastActivity()
+	if c.cfg.ScaledownRequiresNoConnections && !c.lastConnectionSeen.IsZero() && (err != nil || c.lastConnectionSeen.After(last)) {
+		last = c.lastConnectionSeen
+		err = nil
+	}
 	if errors.Is(err, activator.NoActivityRecordedErr{}) {
 		log.G(c.context).Info(err)
 	} else if err != nil {
@@ -484,7 +509,10 @@ func (c *Container) initActivator(ctx context.Context) error {
 			return err
 		}
 		c.activator = act
-		if c.cfg.ProxyTimeout > 0 {
+		if c.cfg.ScaledownRequiresNoConnections {
+			log.G(ctx).Info("scale down requires no connections, proxied connections have no timeout")
+			c.activator.SetProxyTimeout(0)
+		} else if c.cfg.ProxyTimeout > 0 {
 			c.activator.SetProxyTimeout(c.cfg.ProxyTimeout)
 		}
 		if c.cfg.ConnectTimeout > 0 {

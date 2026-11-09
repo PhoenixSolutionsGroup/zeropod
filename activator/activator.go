@@ -345,7 +345,7 @@ func (s *Server) handleConnection(ctx context.Context, netConn net.Conn, port ui
 		}
 	}
 
-	requestContext, cancel := context.WithTimeout(ctx, s.proxyTimeout)
+	requestContext, cancel := s.proxyContext(ctx)
 	s.proxyCancel = cancel
 	defer cancel()
 	if err := proxy(requestContext, conn, backendConn); err != nil {
@@ -353,6 +353,13 @@ func (s *Server) handleConnection(ctx context.Context, netConn net.Conn, port ui
 	}
 
 	log.G(ctx).Println("connection closed", conn.RemoteAddr().String())
+}
+
+func (s *Server) proxyContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	if s.proxyTimeout <= 0 {
+		return context.WithCancel(ctx)
+	}
+	return context.WithTimeout(ctx, s.proxyTimeout)
 }
 
 func (s *Server) connect(ctx context.Context, port uint16, remoteAddr *net.TCPAddr) (net.Conn, error) {
