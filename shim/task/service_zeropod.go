@@ -311,6 +311,14 @@ func (w *wrapper) Delete(ctx context.Context, r *taskAPI.DeleteRequest) (*taskAP
 	log.G(ctx).Infof("delete called in zeropod: %s", zeropodContainer.ID())
 
 	if r.ExecID == "" {
+		zeropodContainer.CheckpointRestore.Lock()
+		zeropodContainer.CancelScaleDown()
+		if zeropodContainer.ScaledDown() {
+			zeropodContainer.Process().SetExited(0)
+			zeropodContainer.InitialProcess().SetExited(0)
+			zeropodContainer.Stop(ctx)
+		}
+		zeropodContainer.CheckpointRestore.Unlock()
 		w.deleteZeropodContainer(r.ID)
 	} else {
 		w.lifecycleMu.Lock()

@@ -22,6 +22,10 @@ import (
 )
 
 func (c *Container) scaleDown(ctx context.Context) error {
+	if c.stopped.Load() {
+		return nil
+	}
+
 	if c.cfg.DryRun {
 		return c.dryRunScaleDown(ctx)
 	}
@@ -51,6 +55,11 @@ func (c *Container) scaleDown(ctx context.Context) error {
 func (c *Container) kill(ctx context.Context) error {
 	c.CheckpointRestore.Lock()
 	defer c.CheckpointRestore.Unlock()
+
+	if c.stopped.Load() {
+		return nil
+	}
+
 	log.G(ctx).Infof("checkpointing is disabled, scaling down by killing")
 	c.AddCheckpointedPID(c.Pid())
 
@@ -85,6 +94,10 @@ func (c *Container) prepareSnapshotDir() (string, string, error) {
 func (c *Container) checkpoint(ctx context.Context) error {
 	c.CheckpointRestore.Lock()
 	defer c.CheckpointRestore.Unlock()
+
+	if c.stopped.Load() {
+		return nil
+	}
 
 	snapshotDir, workDir, err := c.prepareSnapshotDir()
 	if err != nil {

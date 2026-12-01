@@ -52,6 +52,7 @@ type Container struct {
 	cgroup             any
 	logPath            string
 	scaledDown         bool
+	stopped            atomic.Bool
 	dryRunScaledDown   bool
 	dryRunSince        time.Time
 	dryRunPollTimer    *time.Timer
@@ -212,6 +213,9 @@ func (c *Container) scheduleScaleDownIn(in time.Duration) {
 }
 
 func (c *Container) scaleDownCheck() {
+	if c.stopped.Load() {
+		return
+	}
 	if !c.activator.Started() {
 		c.scaleDownTimer.Reset(c.initRetry())
 		log.G(c.context).Infof("activator not ready, delaying scale down by %s", c.initBackoff)
@@ -425,6 +429,9 @@ func (c *Container) DeleteCheckpointedPID(pid int) {
 }
 
 func (c *Container) Stop(ctx context.Context) {
+	if !c.stopped.CompareAndSwap(false, true) {
+		return
+	}
 	c.cancelInit()
 	c.CancelScaleDown()
 	c.cancelDryRunPoll()
