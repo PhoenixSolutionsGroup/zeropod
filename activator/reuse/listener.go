@@ -172,12 +172,13 @@ func (act *Activator) registerListeners(pid int) error {
 	defer act.mu.Unlock()
 
 	before := time.Now()
-	listeners, err := act.listenerFds(pid)
+	rawListeners, err := act.listenerFds(pid)
 	if err != nil {
 		return err
 	}
-	if len(listeners) < len(act.ports) {
-		return fmt.Errorf("%w: expected at least %d listeners, found %d", activator.ErrNoListeningSockets, len(act.ports), len(listeners))
+	listeners := filterListenersByPorts(rawListeners, act.ports)
+	if missing := missingListenerPorts(listeners, act.ports); len(missing) > 0 {
+		return fmt.Errorf("%w: missing ports %v, found %d listeners", activator.ErrNoListeningSockets, missing, len(listeners))
 	}
 	act.log.Debugf("getting listeners in %s", time.Since(before))
 
@@ -215,6 +216,38 @@ func (act *Activator) registerListeners(pid int) error {
 		return activator.ErrNoListeningSockets
 	}
 	return nil
+}
+
+func filterListenersByPorts(listeners activator.Listeners, ports []uint16) activator.Listeners {
+	wanted := make(map[uint16]struct{}, len(ports))
+	for _, port := range ports {
+		wanted[port] = struct{}{}
+	}
+	filtered := make(activator.Listeners, 0, len(listeners))
+	for _, list := range listeners {
+		if _, ok := wanted[list.Port]; !ok {
+			if list.FD != nil {
+				_ = list.FD.Close()
+			}
+			continue
+		}
+		filtered = append(filtered, list)
+	}
+	return filtered
+}
+
+func missingListenerPorts(listeners activator.Listeners, ports []uint16) []uint16 {
+	present := make(map[uint16]struct{}, len(listeners))
+	for _, list := range listeners {
+		present[list.Port] = struct{}{}
+	}
+	var missing []uint16
+	for _, port := range ports {
+		if _, ok := present[port]; !ok {
+			missing = append(missing, port)
+		}
+	}
+	return missing
 }
 
 func (act *Activator) probeAddrValue() [16]byte {
