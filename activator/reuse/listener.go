@@ -189,32 +189,64 @@ func (act *Activator) registerListeners(pid int) error {
 		//nolint:errcheck
 		defer l.FD.Close()
 
-		key := listenerKey{port: l.Port, network: l.Network}
-		if _, ok := act.listeners[key]; !ok {
-			objs := &reuseportObjects{}
-			if err := loadReuseportObjects(objs, &ebpf.CollectionOptions{}); err != nil {
-				return fmt.Errorf("loading reuseport objects: %w", err)
-			}
-			if act.probeAddr != nil {
-				if err := objs.ProbeAddr.Set(act.probeAddrValue()); err != nil {
-					return err
-				}
-			}
-			act.listeners[key] = &listenerGroup{
-				reuse: objs,
-			}
+		if err := act.registerListener(l); err != nil {
+			return err
 		}
-		ln := act.listeners[key]
-		act.log.Debugf("registering ln %d port %d net %s ino %d", l.FD.Fd(), l.Port, l.Network, l.Inode)
-		if err := act.attachListener(appKey, l.FD.Fd(), ln.reuse.Listeners, ln.reuse.SelectOrMigrate); err != nil {
-			return fmt.Errorf("registering listener: %w", err)
-		}
-		act.log.Debugf("caching port %d fd %d uid %d", l.Port, l.OrigFd, l.UID)
-		act.listeners[key].app = appListener{fd: l.OrigFd, uid: l.UID}
 	}
 	if len(listeners) == 0 {
 		return activator.ErrNoListeningSockets
 	}
+	return nil
+}
+
+func (act *Activator) RefreshListeners(ctx context.Context, pid int) error {
+	act.mu.Lock()
+	defer act.mu.Unlock()
+
+	rawListeners, err := activator.GetListenersOfPIDWithFD(ctx, pid, act.wakeInodes...)
+	if err != nil {
+		return err
+	}
+	for _, l := range filterListenersByPorts(rawListeners, act.ports) {
+		if l.FD == nil {
+			continue
+		}
+		//nolint:errcheck
+		defer l.FD.Close()
+
+		if _, ok := act.listeners[listenerKey{port: l.Port, network: l.Network}]; ok {
+			continue
+		}
+		if err := act.registerListener(l); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (act *Activator) registerListener(l activator.Listener) error {
+	key := listenerKey{port: l.Port, network: l.Network}
+	if _, ok := act.listeners[key]; !ok {
+		objs := &reuseportObjects{}
+		if err := loadReuseportObjects(objs, &ebpf.CollectionOptions{}); err != nil {
+			return fmt.Errorf("loading reuseport objects: %w", err)
+		}
+		if act.probeAddr != nil {
+			if err := objs.ProbeAddr.Set(act.probeAddrValue()); err != nil {
+				return err
+			}
+		}
+		act.listeners[key] = &listenerGroup{
+			reuse: objs,
+		}
+	}
+	ln := act.listeners[key]
+	act.log.Debugf("registering ln %d port %d net %s ino %d", l.FD.Fd(), l.Port, l.Network, l.Inode)
+	if err := act.attachListener(appKey, l.FD.Fd(), ln.reuse.Listeners, ln.reuse.SelectOrMigrate); err != nil {
+		return fmt.Errorf("registering listener: %w", err)
+	}
+	act.log.Debugf("caching port %d fd %d uid %d", l.Port, l.OrigFd, l.UID)
+	act.listeners[key].app = appListener{fd: l.OrigFd, uid: l.UID}
 	return nil
 }
 

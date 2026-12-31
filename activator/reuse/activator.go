@@ -443,8 +443,8 @@ func (act *Activator) wake(network activator.Network) error {
 					return err
 				}
 				act.registeredWake.Store(true)
-				act.register.Unlock()
 			}
+			act.register.Unlock()
 			act.log.Debugf("registered listeners in %s", time.Since(before))
 		}
 	}
