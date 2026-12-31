@@ -20,20 +20,20 @@ func (c *Container) hasEstablishedConnections() (bool, error) {
 	var connected bool
 	err := c.netNS.Do(func(ns.NetNS) error {
 		var err error
-		connected, err = hasEstablishedConnectionsInFile("/proc/thread-self/net/tcp", c.cfg.Ports, false)
+		connected, err = hasEstablishedConnectionsInFile("/proc/thread-self/net/tcp", c.cfg.Ports, false, c.cfg.ScaledownIncludesOutbound)
 		if err != nil {
 			return err
 		}
 		if connected {
 			return nil
 		}
-		connected, err = hasEstablishedConnectionsInFile("/proc/thread-self/net/tcp6", c.cfg.Ports, false)
+		connected, err = hasEstablishedConnectionsInFile("/proc/thread-self/net/tcp6", c.cfg.Ports, false, c.cfg.ScaledownIncludesOutbound)
 		return err
 	})
 	return connected, err
 }
 
-func hasEstablishedConnectionsInFile(path string, ports []uint16, ignoreLocalhost bool) (bool, error) {
+func hasEstablishedConnectionsInFile(path string, ports []uint16, ignoreLocalhost, includeOutbound bool) (bool, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return false, err
@@ -49,14 +49,19 @@ func hasEstablishedConnectionsInFile(path string, ports []uint16, ignoreLocalhos
 		}
 
 		_, localPort, err := parseProcNetAddr(fields[1])
-		if err != nil || !slices.Contains(ports, localPort) {
-			continue
-		}
-
-		remote, _, err := parseProcNetAddr(fields[2])
 		if err != nil {
 			continue
 		}
+		remote, remotePort, err := parseProcNetAddr(fields[2])
+		if err != nil {
+			continue
+		}
+		inbound := slices.Contains(ports, localPort)
+		outbound := includeOutbound && slices.Contains(ports, remotePort)
+		if !inbound && !outbound {
+			continue
+		}
+
 		if ignoreLocalhost && remote.IsLoopback() {
 			continue
 		}

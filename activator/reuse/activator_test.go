@@ -12,6 +12,7 @@ import (
 	"net/netip"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
@@ -270,6 +271,78 @@ func TestReuseActivator(t *testing.T) {
 	}
 }
 
+func TestReuseActivatorLateListener(t *testing.T) {
+	require.NoError(t, activator.MountBPFFS(activator.BPFFSPath))
+	nn, err := ns.GetCurrentNS()
+	require.NoError(t, err)
+	port, err := freePort()
+	require.NoError(t, err)
+	late := filepath.Join(t.TempDir(), "late")
+	t.Setenv("LATE_LISTEN_FILE", late)
+
+	s, err := New(t.Context(), nn, "/sys/fs/cgroup", trackerInterface("lo"))
+	require.NoError(t, err)
+	defer s.Stop(t.Context())
+	cmd, err := runApp(t, port, activator.NetworkTCP6ONLY, activator.NetworkTCP4)
+	require.NoError(t, err)
+	require.NoError(t, s.Reload(RestoreHook(func() (int, error) { return cmd.Process.Pid, nil })))
+	require.NoError(t, s.Start(t.Context(), cmd.Process.Pid, activator.Listeners{{Port: uint16(port)}}, false))
+	require.Len(t, s.listeners, 1)
+
+	require.NoError(t, os.WriteFile(late, nil, 0o600))
+	require.EventuallyWithT(t, func(c *assert.CollectT) {
+		conn, err := net.Dial("tcp4", fmt.Sprintf("127.0.0.1:%d", port))
+		if assert.NoError(c, err) {
+			assert.NoError(c, conn.Close())
+		}
+	}, 5*time.Second, 10*time.Millisecond)
+
+	client := &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{DisableKeepAlives: true}}
+	for range 3 {
+		require.NoError(t, s.RefreshListeners(t.Context(), cmd.Process.Pid))
+		require.NoError(t, s.Reset())
+		require.Len(t, s.listeners, 2)
+		for _, ln := range s.listeners {
+			assert.NotNil(t, ln.wake.ln)
+			if err := ln.reuse.Listeners.Delete(uint32(appKey)); err != nil {
+				require.ErrorIs(t, err, ebpf.ErrKeyNotExist)
+			}
+		}
+		for _, host := range []string{"127.0.0.1", "[::1]"} {
+			resp, err := client.Get(fmt.Sprintf("http://%s:%d", host, port))
+			require.NoError(t, err)
+			body, err := io.ReadAll(resp.Body)
+			require.NoError(t, err)
+			require.NoError(t, resp.Body.Close())
+			assert.Equal(t, "app", string(body))
+		}
+	}
+}
+
+func TestReuseActivatorWakeFromBothSockets(t *testing.T) {
+	restores := 0
+	act := &Activator{
+		Config: &Config{restoreHook: func() (int, error) {
+			restores++
+			return 1, nil
+		}},
+		listeners: map[listenerKey]*listenerGroup{},
+		log:       log.GetLogger(t.Context()),
+	}
+	act.registeredWake.Store(true)
+
+	require.NoError(t, act.wake(activator.NetworkTCP4))
+	done := make(chan error, 1)
+	go func() { done <- act.wake(activator.NetworkTCP6ONLY) }()
+	select {
+	case err := <-done:
+		require.NoError(t, err)
+		assert.Equal(t, 2, restores)
+	case <-time.After(5 * time.Second):
+		t.Fatal("second wake is blocked")
+	}
+}
+
 func runApp(t *testing.T, port int, networks ...activator.Network) (*exec.Cmd, error) {
 	cmd := exec.Command(os.Args[0], "-test.run=^TestReuseActivator$")
 
@@ -339,7 +412,17 @@ func listenAndServe(t *testing.T) {
 	wg := sync.WaitGroup{}
 	networks := strings.SplitSeq(os.Getenv("NETWORKS"), ",")
 	fd := uintptr(3)
+	first := true
 	for n := range networks {
+		if late := os.Getenv("LATE_LISTEN_FILE"); late != "" && !first {
+			for {
+				if _, err := os.Stat(late); err == nil {
+					break
+				}
+				time.Sleep(time.Millisecond)
+			}
+		}
+		first = false
 		fmt.Printf("listening on %s\n", n)
 		ln, err := net.Listen(n, os.Getenv("ADDRESS"))
 		if err != nil {

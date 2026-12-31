@@ -8,6 +8,7 @@ import (
 type Activator interface {
 	Start(ctx context.Context, pid int, listeners Listeners, skipStart bool) error
 	Started() bool
+	RefreshListeners(ctx context.Context, pid int) error
 	Reset() error
 	DisableRedirects() error
 	AttachExec() error

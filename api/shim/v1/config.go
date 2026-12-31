@@ -26,6 +26,7 @@ const (
 	ContainerNamesAnnotationKey       = "zeropod.ctrox.dev/container-names"
 	ScaleDownDurationAnnotationKey    = "zeropod.ctrox.dev/scaledown-duration"
 	ScaledownRequiresNoConnectionsKey = "zeropod.ctrox.dev/scaledown-requires-no-connections"
+	ScaledownIncludesOutboundKey      = "zeropod.ctrox.dev/scaledown-includes-outbound-connections"
 	DisableCheckpoiningAnnotationKey  = "zeropod.ctrox.dev/disable-checkpointing"
 	DryRunAnnotationKey               = "zeropod.ctrox.dev/dry-run"
 	PreDumpAnnotationKey              = "zeropod.ctrox.dev/pre-dump"
@@ -66,6 +67,7 @@ var ContainerdAnnotations = []string{
 	ContainerNamesAnnotationKey,
 	ScaleDownDurationAnnotationKey,
 	ScaledownRequiresNoConnectionsKey,
+	ScaledownIncludesOutboundKey,
 	DisableCheckpoiningAnnotationKey,
 	DryRunAnnotationKey,
 	PreDumpAnnotationKey,
@@ -85,6 +87,7 @@ type AnnotationConfig struct {
 	Ports                          []uint16
 	ScaleDownDuration              time.Duration
 	ScaledownRequiresNoConnections bool
+	ScaledownIncludesOutbound      bool
 	DisableCheckpointing           bool
 	DryRun                         bool
 	PreDump                        bool
@@ -166,6 +169,14 @@ func NewConfig(ctx context.Context, spec *specs.Spec) (*Config, error) {
 	requiresNoConnectionsValue := spec.Annotations[ScaledownRequiresNoConnectionsKey]
 	if requiresNoConnectionsValue != "" {
 		requiresNoConnections, err = strconv.ParseBool(requiresNoConnectionsValue)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	includesOutbound := false
+	if v := spec.Annotations[ScaledownIncludesOutboundKey]; v != "" {
+		includesOutbound, err = strconv.ParseBool(v)
 		if err != nil {
 			return nil, err
 		}
@@ -294,6 +305,7 @@ func NewConfig(ctx context.Context, spec *specs.Spec) (*Config, error) {
 		ScaleDownDuration:              dur,
 		DisableCheckpointing:           disableCheckpointing,
 		ScaledownRequiresNoConnections: requiresNoConnections,
+		ScaledownIncludesOutbound:      includesOutbound,
 		DryRun:                         dryRun,
 		PreDump:                        preDump,
 		Migrate:                        migrate,

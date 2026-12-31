@@ -96,6 +96,27 @@ Configures how long to wait before scaling down again after the last connection.
 The duration is reset whenever a new connection is detected. Setting it to `0`
 disables scaling down. If unset, it defaults to 1 minute.
 
+### Scale Down Requires No Connections
+
+```yaml
+zeropod.ctrox.dev/scaledown-requires-no-connections: "true"
+```
+
+Keeps the container running while a client has an open TCP connection to one of
+its [ports](#ports-map), even if the connection is idle. The default is `false`.
+
+### Scale Down Includes Outbound Connections
+
+```yaml
+zeropod.ctrox.dev/scaledown-includes-outbound-connections: "true"
+```
+
+Also keeps the container running while the pod has an open connection to one of
+the same ports on another host. For example, a Postgres replica on port `5432`
+stays up while it streams from its primary. Connections to other ports are not
+counted. Only applies together with `scaledown-requires-no-connections`. The
+default is `false`.
+
 ### Pre-dump
 
 ```yaml

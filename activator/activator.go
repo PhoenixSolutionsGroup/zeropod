@@ -133,6 +133,10 @@ func (s *Server) Start(ctx context.Context, _ int, listeners Listeners, skipStar
 	return nil
 }
 
+func (s *Server) RefreshListeners(_ context.Context, _ int) error {
+	return nil
+}
+
 func (s *Server) GetListeners(ctx context.Context, pid int) []Listener {
 	if s.lns != nil {
 		return s.lns

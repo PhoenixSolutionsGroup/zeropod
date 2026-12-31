@@ -34,6 +34,10 @@ func (c *Container) scaleDown(ctx context.Context) error {
 		return nil
 	}
 
+	if err := c.activator.RefreshListeners(ctx, c.Pid()); err != nil {
+		log.G(ctx).WithError(err).Warn("refreshing listeners before scale down")
+	}
+
 	if err := c.activator.Reset(); err != nil {
 		return err
 	}

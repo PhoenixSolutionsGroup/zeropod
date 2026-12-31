@@ -61,6 +61,7 @@ func TestHasEstablishedConnectionsInFile(t *testing.T) {
 		content         string
 		ports           []uint16
 		ignoreLocalhost bool
+		includeOutbound bool
 		want            bool
 	}{
 		{
@@ -101,6 +102,26 @@ func TestHasEstablishedConnectionsInFile(t *testing.T) {
 			want:    false,
 		},
 		{
+			name:    "outbound connection to tracked port is ignored by default",
+			content: header + "   1: 05142A0A:9C40 06142A0A:1538 01 00000000:00000000 00:00000000 00000000    26        0 12346 1\n",
+			ports:   []uint16{5432},
+			want:    false,
+		},
+		{
+			name:            "outbound connection to tracked port is counted when enabled",
+			content:         header + "   1: 05142A0A:9C40 06142A0A:1538 01 00000000:00000000 00:00000000 00000000    26        0 12346 1\n",
+			ports:           []uint16{5432},
+			includeOutbound: true,
+			want:            true,
+		},
+		{
+			name:            "outbound connection to another port is ignored when enabled",
+			content:         header + "   1: 05142A0A:9C40 06142A0A:01BB 01 00000000:00000000 00:00000000 00000000    26        0 12346 1\n",
+			ports:           []uint16{5432},
+			includeOutbound: true,
+			want:            false,
+		},
+		{
 			name:    "established ipv6 connection on tracked port",
 			content: header + "   1: 000000fd000000000000000001000000:1538 000000fd000000000000000002000000:9C40 01 00000000:00000000 00:00000000 00000000    26        0 12346 1\n",
 			ports:   []uint16{5432},
@@ -113,7 +134,7 @@ func TestHasEstablishedConnectionsInFile(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "tcp")
 			require.NoError(t, os.WriteFile(path, []byte(tt.content), 0o600))
 
-			got, err := hasEstablishedConnectionsInFile(path, tt.ports, tt.ignoreLocalhost)
+			got, err := hasEstablishedConnectionsInFile(path, tt.ports, tt.ignoreLocalhost, tt.includeOutbound)
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, got)
 		})
