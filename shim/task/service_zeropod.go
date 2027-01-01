@@ -428,7 +428,7 @@ func (w *wrapper) processExits() {
 		w.lifecycleMu.Unlock()
 		preventExit := false
 		for _, cp := range cps {
-			if w.preventExit(cp) {
+			if w.preventExit(cp, e.Status) {
 				preventExit = true
 			}
 		}
@@ -448,7 +448,7 @@ func (w *wrapper) processExits() {
 	}
 }
 
-func (w *wrapper) preventExit(cp containerProcess) bool {
+func (w *wrapper) preventExit(cp containerProcess, status int) bool {
 	zeropodContainer, ok := w.getZeropodContainer(cp.Container.ID)
 	if ok {
 		if zeropodContainer.ScaledDown() {
@@ -466,7 +466,7 @@ func (w *wrapper) preventExit(cp containerProcess) bool {
 		if zeropodContainer.InitialProcess() != nil &&
 			cp.Process.ID() == zeropodContainer.InitialProcess().ID() ||
 			cp.Process.ID() == zeropodContainer.Process().ID() {
-			zeropodContainer.InitialProcess().SetExited(0)
+			zeropodContainer.InitialProcess().SetExited(status)
 		}
 	}
 
